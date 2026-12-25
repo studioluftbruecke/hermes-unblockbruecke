@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.4
+
+- The Human deck's card 18 reads "One tiny piece for later." (was "Promise someone a crumb."). No
+  change to how the plugin works.
+
 ## 0.2.3
 
 - Settings saves return stable plugin-owned refusals for managed installs, administrator-managed

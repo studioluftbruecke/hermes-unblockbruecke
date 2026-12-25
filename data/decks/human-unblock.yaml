@@ -88,7 +88,7 @@ cards:
     agent: "Ask what the user fears this work will turn out to be, in five words or fewer, then plan one step that tests that fear directly."
     tags: [clarity, human]
   - id: "hu-18"
-    human: "Promise someone a crumb."
+    human: "One tiny piece for later."
     agent: "Help the user pick one person and one tiny piece to send them before the day ends, and draft that message together."
     tags: [momentum, human]
   - id: "hu-19"
