@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from ub_fakes import make_store, sub
+from ub_fakes import hermes_module, make_store, sub
 
 OK_TEXT = json.dumps({"content": "1|hello", "total_lines": 1})
 FAIL_TEXT = json.dumps({"output": "", "exit_code": 1, "error": "Command failed with exit code 1"})
@@ -82,7 +82,9 @@ def test_the_verdict_matches_the_one_hermes_loop_counts(tool, result):
     """The verdict Hermes' loop guardrail counts (private, so this runs only where Hermes' source is
     importable), against auto-draw's verdict on the status the hook gets: "error" for a JSON object with a
     non-empty `error`, else that same loop verdict (`model_tools._tool_result_observer_fields`)."""
-    display = pytest.importorskip("agent.display")
+    display = hermes_module("agent.display")
+    if display is None:
+        pytest.skip("Hermes is not importable here")
     hermes = bool(display._detect_tool_failure(tool, result)[0])
     try:
         data = json.loads(result)

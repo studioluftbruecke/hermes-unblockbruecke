@@ -461,6 +461,5 @@ def switch(body: Any) -> "tuple[int, dict]":
         _seeded(s, _settings_factory())
         if slug not in decks_mod.catalog(s)["decks"]:
             return fail(404, "unknown_deck", f"no deck named {service.echo(slug)}")
-        decks_mod.set_switch(s, slug, draw=body.get("draw"), auto=body.get("auto"))
-        return ok({"deck": slug, "switch": decks_mod.catalog(s)["decks"][slug]["switch"]})
+        return ok({"deck": slug, "switch": decks_mod.switch_deck(s, slug, body.get("draw"), body.get("auto"))})
     return _once(s, body, run)

@@ -88,3 +88,12 @@ def test_a_turn_nobody_reads_gets_no_reply_line(tmp_path, monkeypatch, unattende
         monkeypatch.setenv("HERMES_SINGLE_QUERY_SESSION", "1")
     fail_turn(ctx, "t1")
     assert ctx.hooks["transform_llm_output"](response_text="Report.", platform="cron", turn_id="t1") is None
+
+
+def test_a_turn_hermes_started_itself_keeps_the_line(tmp_path):
+    """Its reply lands in the user's chat, where the user reads it."""
+    ctx = ctx_for(tmp_path)
+    ctx.origin = "process_notification"
+    fail_turn(ctx, "t1")
+    out = ctx.hooks["transform_llm_output"](response_text="The build finished.", platform="desktop", turn_id="t1")
+    assert out.startswith("The build finished.\n\n::card{")

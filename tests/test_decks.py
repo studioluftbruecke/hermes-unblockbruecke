@@ -1,7 +1,7 @@
 """Decks as data: the loader's rules, merge order, switches, own copies."""
 import pytest
 
-from ub_fakes import card, deck_doc, make_store, sub, write_user_deck, yaml_text
+from ub_fakes import FakeCtx, card, deck_doc, load_plugin, make_store, sub, write_user_deck, yaml_text
 
 
 def problems(doc, slug=None):
@@ -135,6 +135,96 @@ def test_own_copy_replaces_its_original(tmp_path, monkeypatch):
     assert cat["decks"]["ship-one"]["shadowed_by"] == "ship-one-own"
     assert decks.resolve(cat, "ship-one")["deck"] == "ship-one-own"
     assert [d["deck"] for d in decks.drawable(cat)] == ["ship-one-own"]
+
+
+@pytest.fixture
+def broken_copies(tmp_path):
+    """Own copies of two shipped decks that no longer load; the user switched Hermes off for one, Draw off for the other."""
+    decks, store = sub("decks"), make_store(tmp_path)
+    for slug in ("agent-unblock", "coding"):
+        write_user_deck(store, deck_doc(f"{slug}-own", cards=[card(1, tags=["auto"], agent="Split the Donau\u00addampf job.")]))
+    decks.set_switch(store, "agent-unblock-own", auto=False)
+    decks.set_switch(store, "coding-own", draw=False)
+    return store
+
+
+def test_a_shipped_deck_that_stands_in_for_a_broken_own_copy_keeps_its_switches(broken_copies):
+    decks = sub("decks")
+    cat = decks.catalog(broken_copies)
+    assert set(cat["broken"]) == {"agent-unblock-own", "coding-own"}
+    assert cat["decks"]["agent-unblock"]["switch"] == {"draw": True, "auto": False}
+    assert cat["decks"]["coding"]["switch"] == {"draw": False, "auto": False}
+    assert decks.hermes_decks(cat) == [] and "coding" not in {d["deck"] for d in decks.drawable(cat)}
+    assert cat["decks"]["design"]["switch"] == {"draw": True, "auto": False}
+
+
+@pytest.mark.parametrize("by", ["page", "agent"])
+def test_switching_the_stand_in_works_and_stays_when_the_own_copy_loads_again(tmp_path, broken_copies, by):
+    decks = sub("decks")
+    ctx = FakeCtx(tmp_path / "data")
+    load_plugin().register(ctx)
+    if by == "page":
+        api = sub("api")
+        api.configure(lambda: broken_copies, lambda: sub("settings").read(lambda k, d=None: d))
+        try:
+            status, out = api.switch({"deck": "coding", "draw": True})
+        finally:
+            api.configure()
+        assert status == 200
+    else:
+        out = ctx.call("unblockbruecke_decks", action="switch", deck="coding", draw=True)
+    assert out["ok"] and out["switch"]["draw"] is True and decks.catalog(broken_copies)["decks"]["coding"]["switch"]["draw"] is True
+    write_user_deck(broken_copies, deck_doc("coding-own"))
+    assert decks.catalog(broken_copies)["decks"]["coding-own"]["switch"]["draw"] is True
+
+
+@pytest.mark.parametrize("slug,switch", [("agent-unblock", "auto"), ("coding", "draw")])
+@pytest.mark.parametrize("off", ["agent-unblock", "agent-unblock-own"])
+def test_a_stand_in_is_on_only_when_the_shipped_deck_and_the_copy_both_are(tmp_path, slug, switch, off):
+    """The copy may have been broken before the user switched the shipped deck off, so either "off" counts."""
+    decks, store = sub("decks"), make_store(tmp_path)
+    off = off.replace("agent-unblock", slug)
+    store.path("decks").mkdir(parents=True, exist_ok=True)
+    store.path("decks", f"{slug}-own.yaml").write_text("not a deck", encoding="utf-8")
+    assert decks.catalog(store)["decks"][slug]["switch"][switch] is True
+    decks.set_switch(store, off, **{switch: False})
+    assert decks.catalog(store)["decks"][slug]["switch"][switch] is False
+
+
+@pytest.mark.parametrize("on", [False, True])
+@pytest.mark.parametrize("then", ["removed", "renamed", "repaired"])
+def test_a_click_on_the_stand_in_outlives_the_broken_file(tmp_path, on, then):
+    decks, store = sub("decks"), make_store(tmp_path)
+    path = write_user_deck(store, deck_doc("agent-unblock-own", schema=2))
+    for slug in ("agent-unblock", "agent-unblock-own"):
+        decks.set_switch(store, slug, draw=not on, auto=not on)
+    assert decks.switch_deck(store, "agent-unblock", on, on) == {"draw": on, "auto": on}
+    if then == "removed":
+        path.unlink()
+    elif then == "renamed":
+        path.rename(path.with_name("my-agent.yaml"))
+    else:
+        write_user_deck(store, deck_doc("agent-unblock-own"))
+    now = "agent-unblock-own" if then == "repaired" else "agent-unblock"
+    assert decks.catalog(store)["decks"][now]["switch"] == {"draw": on, "auto": on}
+
+
+def test_the_first_seed_keeps_hermes_off_for_an_imported_copy_that_is_repaired_later(tmp_path):
+    decks, store = sub("decks"), make_store(tmp_path)
+    write_user_deck(store, deck_doc("agent-unblock-own", schema=2))
+    store.write_json("decks.json", {"schema": 1, "decks": {"agent-unblock-own": {"source": "imported"}}})
+    assert decks.seed_hermes_switches(store, None)
+    write_user_deck(store, deck_doc("agent-unblock-own", cards=[card(1, tags=["auto"])]))
+    cat = decks.catalog(store)
+    assert cat["decks"]["agent-unblock-own"]["switch"]["auto"] is False and decks.hermes_decks(cat) == []
+
+
+def test_the_first_seed_of_an_old_data_folder_keeps_hermes_off_behind_a_broken_copy(broken_copies):
+    """0.1 with an empty deck list for Hermes: no deck may come on, whichever file loads."""
+    decks = sub("decks")
+    broken_copies.write_json("decks.json", {"schema": 1, "decks": {}})
+    assert decks.seed_hermes_switches(broken_copies, [])
+    assert decks.hermes_decks(decks.catalog(broken_copies)) == []
 
 
 def test_switches_filter_drawable(tmp_path, monkeypatch):

@@ -2,7 +2,7 @@
 Desktop half reads."""
 import pytest
 
-from ub_fakes import deck_doc, make_store, sub, yaml_text
+from ub_fakes import ROOT, deck_doc, make_store, sub, yaml_text
 
 
 @pytest.fixture
@@ -17,7 +17,8 @@ def api(tmp_path):
 
 def test_health_and_settings(api):
     status, body = api.health()
-    assert status == 200 and body["schema"] == 1 and body["version"] == "0.2.4"
+    assert status == 200 and body["schema"] == 1
+    assert f'\nversion: "{body["version"]}"\n' in (ROOT / "plugin.yaml").read_text(encoding="utf-8")
     status, body = api.settings_get()
     assert body["settings"]["show_in_sidebar"] is False and body["settings"]["autodraw"] is False
     assert body["settings"]["show_in_statusbar"] is True, "show_in_statusbar defaults to on"

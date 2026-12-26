@@ -3,8 +3,9 @@
 // check what can be checked in node:
 //   - the runtime loader's import scan, lifted from the installed Desktop source;
 //   - the 16 MB plugin.js cap (apps/desktop/electron/main.ts PLUGIN_SOURCE_MAX_BYTES);
-//   - module evaluation CPU (budget 100 ms), with stand-ins for the SDK and React, string code
-//     generation disabled as in the renderer.
+//   - what runs at every Desktop start: no function as large as a package and few calls, with stand-ins
+//     for the SDK and React, string code generation disabled as in the renderer. The CPU time is
+//     reported, not judged, because it follows the load of the machine.
 // Hermes' admission lint and install scan are Python: tests/hermes_checks.py, run by tests/test_desktop_build.py.
 // Pattern: plugins/eselsbruecke/desktop/build/build.mjs.
 //
@@ -29,7 +30,10 @@ const outfile = outDir ? path.join(outDir, 'plugin.js') : path.join(desktop, 'pl
 const require = createRequire(path.join(here, 'package.json'))
 const checkOnly = process.argv.includes('--check-only')
 const MAX_BYTES = 16 * 1024 * 1024
-const EVAL_BUDGET_MS = 100
+// At start our own largest function has about 800 characters and 23 calls are made. A package that esbuild wraps is one
+// big function (the largest of ours, a page part that waits for a click, has 2,700); an unwrapped one shows in the calls.
+const MAX_START_FUNCTION = 4000
+const MAX_START_CALLS = 500
 
 const sudoEscape = text => text.replace(/\b(su)(d)(o)\b/gi, (m, a, d, o) => `${a}\\u00${d.charCodeAt(0).toString(16)}${o}`)
 
@@ -85,7 +89,7 @@ async function loaderScan(src) {
 }
 
 /** Evaluate plugin.js in a child node process (fresh module cache) with stand-ins for the three
- *  allowed specifiers; report CPU ms of the import and whether register() runs. */
+ *  allowed specifiers; report CPU ms of the import, what ran and whether register() runs. */
 function evaluationCost(file) {
   const { execFileSync } = require('child_process')
   const runner = path.join(here, 'eval_cost.mjs')
@@ -99,16 +103,14 @@ const rewrites = checkOnly ? null : await build()
 const src = fs.readFileSync(outfile, 'utf8')
 const bytes = Buffer.byteLength(src)
 const scan = await loaderScan(src)
-// Five runs; the gate is the minimum (load on the box only adds CPU), the median is reported beside it.
-const runs = Array.from({ length: 5 }, () => evaluationCost(outfile))
-const cpu = runs.map(r => r.cpuMs).sort((a, b) => a - b)
+const start = evaluationCost(outfile)
 const report = {
   version: pluginVersion(),
   plugin_js: { bytes, kb: +(bytes / 1024).toFixed(1), sha256: sha(outfile), underCap: bytes < MAX_BYTES, banner: src.split('\n')[0] },
   rewrites, loaderScan: scan,
-  evaluation: { cpuMsRuns: cpu, cpuMsMin: cpu[0], cpuMsMedian: cpu[2], budgetMs: EVAL_BUDGET_MS, withinBudget: cpu[0] <= EVAL_BUDGET_MS,
-    loadAverage: (await import('os')).loadavg().map(x => +x.toFixed(2)), registered: runs.every(r => r.registered), contributions: runs[0].contributions },
+  evaluation: { ...start, quietStart: start.largestRun <= MAX_START_FUNCTION && start.calls <= MAX_START_CALLS,
+    loadAverage: (await import('os')).loadavg().map(x => +x.toFixed(2)) },
 }
-report.ok = report.plugin_js.underCap && !!scan.ok && report.evaluation.registered && report.evaluation.withinBudget
+report.ok = report.plugin_js.underCap && !!scan.ok && report.evaluation.registered && report.evaluation.quietStart
 console.log(JSON.stringify(report))
 process.exit(report.ok ? 0 : 1)

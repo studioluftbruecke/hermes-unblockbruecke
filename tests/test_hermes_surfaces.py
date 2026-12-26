@@ -3,22 +3,19 @@ import datetime as dt
 import pathlib
 
 import pytest
-from ub_fakes import ROOT, sub
+from ub_fakes import ROOT, hermes_module, sub
 
-try:
-    from hermes_cli.plugin_validate_private_imports import private_import_findings
-except Exception:  # the plain test venv has no Hermes
-    private_import_findings = None
-
-needs_hermes = pytest.mark.skipif(private_import_findings is None, reason="Hermes is not importable here")
+VALIDATE = hermes_module("hermes_cli.plugin_validate_private_imports")
+needs_hermes = pytest.mark.skipif(VALIDATE is None, reason="Hermes is not importable here")
 
 # Each with its reason in bridge.py: Hermes has no public signal for either.
-ACCEPTED = {"gateway.session_finite.finite_turn_required", "agent.delegation_context.is_delegated_child_context"}
+ACCEPTED = {"gateway.session_finite.finite_turn_required", "gateway.session_context.bound_turn_origin",
+            "agent.delegation_context.is_delegated_child_context"}
 
 
 @needs_hermes
-def test_hermes_plugins_validate_names_only_the_two_documented_private_imports():
-    found = {site.split(" ", 1)[1] for site in private_import_findings(ROOT)}
+def test_hermes_plugins_validate_names_only_the_documented_private_imports():
+    found = {site.split(" ", 1)[1] for site in VALIDATE.private_import_findings(ROOT)}
     assert found == ACCEPTED, found
 
 
@@ -27,11 +24,9 @@ def test_the_data_folder_name_follows_hermes_rule():
 
     expected = "agent-plugin-unblockbruecke-" + hashlib.sha256(b"unblockbruecke").hexdigest()[:8]
     assert sub("store").namespace() == expected
-    try:
-        from hermes_cli.plugins_manifest import _portable_data_namespace
-    except Exception:
-        return
-    assert _portable_data_namespace("unblockbruecke") == expected
+    manifest = hermes_module("hermes_cli.plugins_manifest")
+    if manifest is not None:
+        assert manifest._portable_data_namespace("unblockbruecke") == expected
 
 
 @pytest.fixture

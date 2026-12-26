@@ -371,7 +371,8 @@ def _write(store: Store, slug: str, text: str, author: str, summary: str, delete
 def versions(store: Store, slug: str) -> list[dict]:
     if not isinstance(slug, str) or not decks_mod.SLUG_RE.fullmatch(slug):
         raise EditError("unknown deck", "unknown_deck")
-    return list(reversed(_index(store, slug)))
+    # Cleaned here too: 0.2.4 stored the name of an imported file as it was.
+    return [{**row, "summary": decks_mod.visible(str(row.get("summary", "")), 400)} for row in reversed(_index(store, slug))]
 
 
 def restore(store: Store, slug: str, n: Any, author: str) -> dict:
@@ -504,7 +505,7 @@ def import_text(store: Store, text: str, author: str, slug: Optional[str] = None
             raise EditError(f"you already have a deck '{slug}'; import under another name or replace it", "exists")
         _keep_unrecorded(store, slug, author, "kept before an import replaced it")
         before = _index(store, slug) if existed else []
-        n = _write(store, slug, decks_mod.dump_yaml(deck), author, f"imported{' from ' + origin if origin else ''}")
+        n = _write(store, slug, decks_mod.dump_yaml(deck), author, f"imported{' from ' + decks_mod.visible(origin, 255) if origin else ''}")
         decks_mod.set_switch(store, slug, source="imported", auto=False)
     return {"ok": True, "deck": slug, "version": n, "cards": len(deck["cards"]), "source": "imported",
             "replaced": existed, "undo": _undo(before, n, slug),

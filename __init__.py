@@ -124,7 +124,8 @@ def reply_line(autodraw_hook, unattended=lambda: None):
     Hermes keeps only the first string any `transform_llm_output` hook returns, so on a carded turn either
     this line or another plugin's rewrite of the reply is lost, by load order. The line is therefore added
     only where a person reads the reply: never in a scheduled job, a webhook, the API server or a
-    single-query run. When Hermes cannot say whether a person is there, the line stays."""
+    single-query run. It stays where Hermes cannot say whether a person is there, and in a turn Hermes
+    started by itself, whose reply lands in the user's chat."""
     bridge = _mod("bridge")
 
     def on_output(response_text: Any = "", platform: str = "", turn_id: str = "", **_kw: Any):
@@ -133,7 +134,7 @@ def reply_line(autodraw_hook, unattended=lambda: None):
             if card is None or not isinstance(response_text, str) or not response_text.strip():
                 return None
             reason = unattended()
-            if reason and reason != bridge.NO_SIGNAL:
+            if reason and reason not in (bridge.NO_SIGNAL, bridge.SELF_STARTED):
                 return None
             if str(platform or "").lower() == "desktop":
                 line = f'::card{{deck="{card["deck"]}" id="{card["id"]}"}}'

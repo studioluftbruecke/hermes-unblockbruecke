@@ -28,6 +28,12 @@ def sub(name: str):
     return importlib.import_module(f"{PKG}.{name}")
 
 
+def hermes_module(name: str):
+    """A Hermes module, or None where Hermes is not on the path. With Hermes on the path a failing import is
+    raised: a test that needs Hermes then fails instead of skipping unseen."""
+    return importlib.import_module(name) if importlib.util.find_spec("hermes_cli") else None
+
+
 def hermes_source() -> "pathlib.Path | None":
     """Hermes' source tree: HERMES_SOURCE, a PYTHONPATH entry holding hermes_cli, the Docker image's
     /opt/hermes, then the installer's path. None when there is none."""
@@ -114,10 +120,11 @@ class FakeState:
 class FakeCtx:
     """Records registrations; settings answer get_config."""
 
-    def __init__(self, data_dir, settings=None, surface="desktop"):
+    def __init__(self, data_dir, settings=None, surface="desktop", origin=None):
         self.state = FakeState(data_dir)
         self.settings = dict(settings or {})
         self.surface = surface
+        self.origin = origin  # what started the turn: None for a person, else Hermes' name for it
         self.tools: dict = {}
         self.hooks: dict = {}
         self.commands: dict = {}
@@ -140,6 +147,9 @@ class FakeCtx:
 
     def session_surface(self):
         return self.surface
+
+    def turn_origin(self):
+        return self.origin
 
     def current_cron_execution(self):
         return None

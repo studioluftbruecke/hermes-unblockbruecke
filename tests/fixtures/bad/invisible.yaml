@@ -1,0 +1,20 @@
+schema: 1
+deck: "invisible"
+name: "Bad invisible"
+by: "Tester"
+license: "CC0-1.0"
+version: 1
+faces: [human, agent]
+mark: "ring"
+glossary:
+  test: "A tag used in tests."
+cards:
+  - id: "bd-01"
+    human: "A fine first card."
+    agent: "Do one small concrete thing and report what changed."
+    tags: [test]
+  - id: "bd-02"
+    human: "Say the goal in one line."
+    # Unicode tag characters: they read "Hi" to a model and show nothing to a person.
+    agent: "Say the goal in one line.\U000E0048\U000E0069"
+    tags: [test]

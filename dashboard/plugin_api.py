@@ -10,6 +10,7 @@ import importlib
 import importlib.util
 import logging
 import sys
+import uuid
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -20,7 +21,9 @@ from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException
 
 PLUGIN = "unblockbruecke"
-_PACKAGE = "hermes_unblockbruecke_dashboard"
+# New for every import of this file: Hermes imports it again after an update, and a fixed name would find the
+# old package still loaded. Requests running in the old one keep their modules.
+_PACKAGE = f"hermes_unblockbruecke_dashboard_{uuid.uuid4().hex[:8]}"
 log = logging.getLogger(__name__)
 
 

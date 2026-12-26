@@ -220,7 +220,8 @@ def test_agent_writes_refused_unattended(tmp_path, monkeypatch):
 # --- check_deck.py on the bad fixtures ------------------------------------------------------
 
 @pytest.mark.parametrize("name,rule", [("html", "html"), ("url", "url"), ("too-long", "length_human"),
-                                       ("duplicate-id", "id"), ("missing-face", "length_agent")])
+                                       ("duplicate-id", "id"), ("missing-face", "length_agent"),
+                                       ("invisible", "invisible")])
 def test_check_deck_refuses_each_bad_fixture_with_its_rule(name, rule):
     script = pathlib.Path(sub("decks").__file__).resolve().parent / "scripts" / "check_deck.py"
     spec = importlib.util.spec_from_file_location("check_deck_m4", script)

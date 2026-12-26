@@ -78,8 +78,9 @@ install covers both.
   Desktop half arrives switched off; switch it on there.
 - No Hermes on the Desktop computer: Capabilities → Plugins → Install from Git with the URL; to
   update, the same with Advanced → Force reinstall. Desktop's Update button updates the server only.
-- After an update on the server, Desktop chats and the plugin's routes keep the old code: in
-  Capabilities → Plugins, switch **Agent in <profile>** off and on, then start a new chat.
+- After an update on the server: in Capabilities → Plugins, switch **Agent in <profile>** off and
+  on, then start a new chat. The page's server code and the tools then run the new version. If the
+  page still behaves as before, restart Hermes once.
 - Same version in both places? Compare the Version column of `hermes plugins list` on the Desktop
   computer and `hermes -p <profile> plugins list` on the server.
 - The sidebar switch and position on the plugin's settings page are kept per Desktop, so a second
@@ -112,9 +113,12 @@ most, and each deck's Hermes switch decides. On the first read after the update,
 `autodraw_decks` list sets those switches once.
 
 When nobody is at the keyboard (scheduled jobs, `hermes chat -q` and `-z`, webhooks, the API
-server), or this Hermes version cannot say whether a person is there, cards that ask a person
-something are skipped and the agent cannot change your decks. In a scheduled job or a single-query
-run the settings route refuses to save as well.
+server, turns Hermes starts by itself when a background job, a delegated task or a Kanban card
+finishes), or this Hermes version cannot say whether a person is there, cards that ask a person
+something are skipped and the agent cannot change your decks. After a turn Hermes started by itself,
+answer in the chat and Hermes can go on. Subagents of such a turn follow the same rule, except with
+`plugins.isolation: host`: there the plugin cannot see which turn a subagent belongs to. In a
+scheduled job or a single-query run the settings route refuses to save as well.
 
 ## Your agent
 
@@ -149,16 +153,24 @@ coach with one.
   its environment. It then reads the value back through Hermes' config loader, so a save Hermes refused
   (a managed install, a key your administrator pinned) answers "not allowed". It refuses to save in
   unattended runs (scheduled jobs and single-query runs).
-- **Hermes compatibility:** two guarded private markers tell the plugin whether a person is present and
-  whether the turn is a delegated child: `gateway.session_finite.finite_turn_required` and
+- **Hermes compatibility:** three guarded private markers tell the plugin whether a person is present and
+  whether the turn is a delegated child: `gateway.session_finite.finite_turn_required`,
+  `gateway.session_context.bound_turn_origin` and
   `agent.delegation_context.is_delegated_child_context`. If attendance cannot be determined, writes are
   refused. Settings failures use stable plugin messages rather than Hermes' startup output.
 - **Agent context:** with **Hermes draws when stuck** on, about 300 characters (the card's back, one
   sentence and a draw id) are added to the failing tool result, so the model reads them. A card the
   agent draws on request enters its context the same way. Card text must pass plain-text rules (no
-  markup, links, shell commands or @mentions); they catch mistakes and the obvious tricks, not every
-  sentence a stranger could write, so auto-draw uses an imported deck only after you switch its
-  Hermes switch on.
+  markup, links, shell commands, @mentions or invisible characters); they catch mistakes and the
+  obvious tricks, not every sentence a stranger could write, so auto-draw uses an imported deck only
+  after you switch its Hermes switch on. A deck with a character that shows nothing on screen is
+  refused, and the message names the character and its position. This stops text you cannot see; it
+  does not prove that visible text means only what it says. Emoji and the scripts that need joiners
+  (Persian or Hindi, for example) work. Some characters with an honest use are refused too: zero width
+  spaces (word breaks in Khmer, Thai or Burmese), direction marks (Hebrew, Arabic), soft hyphens, the
+  blank braille cell and the selectors for rare Japanese glyphs. Leave them out and the deck loads. A
+  deck file that breaks a rule stays on disk; the Decks tab lists it under **Not loaded** with the
+  reason.
 - **Reply line:** the plugin registers a `transform_llm_output` hook. On a turn where it attached a
   card to a tool result, it adds one line after the reply: `::card{...}` in Desktop, which the page
   shows as the card, and a plain line naming the card on other surfaces. The line is stored with the

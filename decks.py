@@ -20,6 +20,7 @@ import io
 import os
 import re
 import threading
+import unicodedata
 from pathlib import Path
 from typing import Any, Optional
 
@@ -75,6 +76,28 @@ TEXT_RULES: list[tuple[str, re.Pattern, str]] = [
     ("mention", re.compile(r"(?<![\w.])@[A-Za-z0-9_]"), "no @mentions"),
 ]
 
+# Characters that show nothing on screen: controls, zero width and bidi characters, blank fillers (the empty
+# braille cell too), variation selectors, tag characters, lone surrogates, private use. A model reads them, so a card could carry text its
+# reader never sees. Listed by hand: the regex engine has no Unicode properties, and a new emoji (not assigned
+# yet in an older Python) must pass.
+_INVISIBLE = (r"\u2800\x00-\x08\x0B-\x1F\x7F-\x9F\xAD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F"
+              r"\u2028-\u202E\u2060-\u206F\u3164\uD800-\uF8FF\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFFB"
+              r"\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0000-\U000E0FFF"
+              r"\U000F0000-\U0010FFFF")
+_EMOJI = (r"[\xA9\xAE\u203C\u2049\u2122\u2139\u2190-\u21FF\u2300-\u23FF\u24C2\u25A0-\u27BF\u2900-\u297F\u2B00-\u2BFF"
+          r"\u3030\u303D\u3297\u3299\U0001F000-\U0001FAFF][\uFE0E\uFE0F]?")
+# Scripts whose letters join: Arabic to Sinhala, Myanmar, Khmer and Mongolian, Phags-pa, Javanese, Arabic forms.
+_JOINING = r"[\u0600-\u0DFF\u1000-\u109F\u1780-\u18AF\uA840-\uA87F\uA980-\uA9DF\uFB50-\uFDFF\uFE70-\uFEFC]"
+# What needs such a character to look right comes first and is passed over; `bad` is any other one.
+_SCAN = re.compile("|".join((
+    r"\U0001F3F4\U000E0067\U000E0062(?:\U000E0065\U000E006E\U000E0067|\U000E0073\U000E0063\U000E0074"
+    r"|\U000E0077\U000E006C\U000E0073)\U000E007F",  # the flags of England, Scotland and Wales
+    rf"{_EMOJI}(?:\u200D{_EMOJI})*",
+    r"[0-9#*]\uFE0F\u20E3",  # keycaps
+    rf"(?<={_JOINING})[\u200C\u200D](?![\u200C\u200D])|(?<![\u200C\u200D])[\u200C\u200D](?={_JOINING})",
+    r"(?<=[\u1820-\u18AA])[\u180B-\u180F]",  # Mongolian letter forms
+    rf"(?P<bad>[{_INVISIBLE}])")))
+
 DECK_KEYS = ("schema", "deck", "name", "by", "license", "version", "faces", "mark", "cards")
 FILE_KEYS = ("schema", "deck", "name", "by", "license", "version", "faces", "mark", "description", "voice",
              "area", "glossary", "cards")  # every key a deck file may hold, in the order the plugin writes them
@@ -114,16 +137,45 @@ class DeckError(Exception):
         self.code = code
 
 
+def visible(text: str, limit: int = 80) -> str:
+    """Text from a deck file as an answer may quote it: cut at `limit`, each invisible character as U+FFFD."""
+    shown = _SCAN.sub(lambda m: "\ufffd" if m.group("bad") else m.group(), text[:limit])
+    return shown + "..." if len(text) > limit else shown
+
+
+def _key(key: Any) -> str:
+    """A mapping key as an answer may quote it; a YAML list as a key can print as megabytes."""
+    return "a list" if isinstance(key, tuple) else visible(str(key))
+
+
 def problem(rule: str, message: str, card: Optional[str] = None) -> dict:
+    """One problem line. What it quotes from a deck file goes through `visible` first."""
     return {"rule": rule, "card": card, "message": message}
 
 
-def text_problems(text: Any, face: str, limit: int, card: Optional[str]) -> list[dict]:
-    out: list[dict] = []
-    if not isinstance(text, str) or not text.strip():
+def invisible_problems(what: str, text: str, limit: int, card: Optional[str] = None) -> list[dict]:
+    """Reads only the start of a text longer than its `limit` allows: its length refuses it anyway, this line
+    says why it looks shorter. Cards can share one text of 250 KB through a YAML alias."""
+    end = 2 * limit
+    # A few characters past the end, so an emoji or a flag is not cut in two.
+    found = [m for m in _SCAN.finditer(text, 0, end + 8) if m.group("bad") and m.start() < end]
+    if not found:
+        return []
+    char, n = found[0].group(), len(found)
+    name = f"U+{ord(char):04X} {unicodedata.name(char, '')}".rstrip()
+    lead = "1 invisible character, at" if n == 1 else f"{n} invisible characters, the first at"
+    if len(text) > end:
+        lead = f"invisible characters ({n} in its first {end}), the first at"
+    return [problem("invisible", f"{what} has {lead} position {found[0].start() + 1}: {name}", card)]
+
+
+def text_problems(text: Any, face: str, limit: int, card: Optional[str], scan: bool = True) -> list[dict]:
+    """The rules a face breaks. `scan`: look for invisible characters too."""
+    if not isinstance(text, str) or (len(text) <= limit and not text.strip()):
         return [problem(f"length_{face}", f"the {face} face is missing", card)]
-    if len(text) > limit:  # the length answers first: no pattern runs on text the rules refuse anyway
-        return [problem(f"length_{face}", f"the {face} face has {len(text)} characters (at most {limit})", card)]
+    out = invisible_problems(f"the {face} face", text, limit, card) if scan else []
+    if len(text) > limit:  # no other pattern runs on text the rules refuse anyway
+        return out + [problem(f"length_{face}", f"the {face} face has {len(text)} characters (at most {limit})", card)]
     if "\n" in text or "\r" in text:
         out.append(problem("one_line", f"the {face} face has a line break", card))
     for rule, pattern, words in TEXT_RULES:
@@ -224,7 +276,7 @@ def parse_yaml(text: str) -> Any:
     try:
         doc = _yaml().load(text)
     except Exception as exc:  # ruamel raises many types; the user needs the line, not the class
-        raise DeckError(f"not valid YAML: {str(exc).splitlines()[0] if str(exc) else type(exc).__name__}",
+        raise DeckError(f"not valid YAML: {visible(str(exc).splitlines()[0], 200) if str(exc) else type(exc).__name__}",
                         code="bad_yaml") from exc
     if expanded_size(doc) > MAX_NODES:
         raise DeckError(f"not valid for a deck: the file expands to more than {MAX_NODES} values (YAML aliases)",
@@ -292,12 +344,16 @@ def validate(doc: Any, slug: Optional[str] = None, tags_required: bool = True,
 
 
 def _face(value: Any) -> str:
-    return value.strip() if isinstance(value, str) else ""
+    return value.strip() if isinstance(value, str) and len(value) <= AGENT_MAX else ""  # a longer one is refused
 
 
 def _validate(doc: Any, slug: Optional[str], tags_required: bool = True,
               file: bool = False) -> tuple[Optional[dict], list[dict]]:
     probs: list[dict] = []
+
+    def scan() -> bool:  # a full list refuses the deck and shows no further line
+        return len(probs) < MAX_PROBLEMS
+
     if not isinstance(doc, dict):
         return None, [problem("shape", "a deck file is a mapping with deck, name, cards, ...")]
     for key in DECK_KEYS:
@@ -307,7 +363,7 @@ def _validate(doc: Any, slug: Optional[str], tags_required: bool = True,
         return None, probs
     # Named, never refused: a deck that loaded before keeps loading, and its answers say the keys are lost
     # on the next save.
-    unknown = sorted(str(k) for k in doc if k not in FILE_KEYS) if file else []
+    unknown = sorted(_key(k) for k in doc if k not in FILE_KEYS) if file else []
     if doc.get("schema") != SCHEMA:
         probs.append(problem("schema", f"schema must be {SCHEMA}"))
     deck_slug = doc.get("deck")
@@ -320,6 +376,8 @@ def _validate(doc: Any, slug: Optional[str], tags_required: bool = True,
         value = doc.get(key)
         if value is None and not required:
             continue
+        if isinstance(value, str):
+            probs += invisible_problems(key, value, limit)
         if not isinstance(value, str) or (required and not value.strip()) or len(value) > limit or "\n" in value:
             probs.append(problem(key, f"{key} must be one line of {'1' if required else '0'} to {limit} characters"))
         else:
@@ -339,9 +397,11 @@ def _validate(doc: Any, slug: Optional[str], tags_required: bool = True,
         glossary = {}
     clean_glossary: dict[str, str] = {}
     for tag, words in glossary.items():
-        if (not isinstance(tag, str) or not TAG_RE.fullmatch(tag) or not isinstance(words, str) or not words.strip()
-                or len(words) > 120 or "\n" in words):
-            probs.append(problem("glossary", f"glossary entry '{tag}' needs a tag name and one line of at most 120 characters"))
+        if isinstance(words, str) and scan():
+            probs += invisible_problems(f"glossary '{_key(tag)}'", words, 120)
+        if (not isinstance(tag, str) or not TAG_RE.fullmatch(tag) or not isinstance(words, str) or len(words) > 120
+                or "\n" in words or not words.strip()):
+            probs.append(problem("glossary", f"glossary entry '{_key(tag)}' needs a tag name and one line of at most 120 characters"))
             continue
         probs += meta_problems(f"glossary '{tag}'", words)
         clean_glossary[tag] = words.strip()
@@ -359,7 +419,7 @@ def _validate(doc: Any, slug: Optional[str], tags_required: bool = True,
             probs.append(problem("shape", f"card {n} is not a mapping with id, human, agent, tags"))
             continue
         cid = card.get("id")
-        label = cid if isinstance(cid, str) else f"#{n}"
+        label = visible(cid) if isinstance(cid, str) else f"#{n}"
         m = ID_RE.fullmatch(cid) if isinstance(cid, str) else None
         if not m:
             probs.append(problem("id", "id must look like ag-03 (2 to 4 letters, a dash, two digits)", label))
@@ -368,8 +428,8 @@ def _validate(doc: Any, slug: Optional[str], tags_required: bool = True,
             if cid in seen:
                 probs.append(problem("id", f"the id {cid} appears twice", label))
             seen.add(cid)
-        probs += text_problems(card.get("human"), "human", HUMAN_MAX, label)
-        probs += text_problems(card.get("agent"), "agent", AGENT_MAX, label)
+        probs += text_problems(card.get("human"), "human", HUMAN_MAX, label, scan())
+        probs += text_problems(card.get("agent"), "agent", AGENT_MAX, label, scan())
         tags = card.get("tags")
         if tags is None and not tags_required:
             tags = []
@@ -379,7 +439,7 @@ def _validate(doc: Any, slug: Optional[str], tags_required: bool = True,
             tags = [t for t in (tags or []) if isinstance(t, str)] if isinstance(tags, list) else []
         for tag in tags:
             if not TAG_RE.fullmatch(tag):
-                probs.append(problem("tags", f"tag '{tag}' must be a short lowercase word", label))
+                probs.append(problem("tags", f"tag '{visible(tag)}' must be a short lowercase word", label))
             elif tag not in BUILTIN_TAGS and tag not in clean_glossary:
                 probs.append(problem("tags", f"tag '{tag}' has no glossary entry in plain words", label))
         clean_cards.append({"id": cid, "human": _face(card.get("human")), "agent": _face(card.get("agent")),
@@ -504,6 +564,23 @@ def switch_for(switches: dict, slug: str, source: str) -> dict:
     return {"draw": bool(entry.get("draw", base["draw"])), "auto": bool(entry.get("auto", base["auto"]))}
 
 
+def stands_in_for(slug: str, decks: dict, broken: dict) -> Optional[str]:
+    """The own copy that does not load and that this shipped deck stands in for, else None. Meanwhile a switch is
+    on only when it is on for both, and a click sets both: an "off" holds, whichever file loads later."""
+    own = slug + OWN_SUFFIX
+    return own if slug in SHIPPED and own in broken and own not in decks else None
+
+
+def switch_deck(store: Store, slug: str, draw: Optional[bool], auto: Optional[bool]) -> dict:
+    """Switch a listed deck as the page and the agent do; the deck's switches afterwards."""
+    with store.lock():
+        cat = catalog(store)
+        for name in (slug, stands_in_for(slug, cat["decks"], cat["broken"])):
+            if name:
+                set_switch(store, name, draw=draw, auto=auto)
+        return catalog(store)["decks"][slug]["switch"]
+
+
 def set_switch(store: Store, slug: str, draw: Optional[bool] = None, auto: Optional[bool] = None,
                source: Optional[str] = None) -> dict:
     with store.lock():
@@ -547,6 +624,11 @@ def seed_hermes_switches(store: Store, legacy_decks: Any) -> bool:
             old_auto = bool(entry.get("auto", legacy_switch(entry.get("source", deck["source"]))["auto"]))
             entry["auto"] = old_auto and slug in listed
             data["decks"][slug] = entry
+            copy = stands_in_for(slug, cat["decks"], cat["broken"])
+            if copy:
+                own = _entry(data, copy)
+                old_auto = bool(own.get("auto", legacy_switch(own.get("source", "own"))["auto"]))
+                data["decks"][copy] = {**own, "auto": old_auto and slug in listed}
         data[SEED_KEY] = {"at": _now_iso(), "from": names[:50]}
         data["schema"] = SCHEMA
         store.write_json(SWITCHES_FILE, data)
@@ -669,6 +751,9 @@ def catalog(store: Store) -> dict:
         out[slug] = dict(deck)
     for slug, deck in out.items():
         deck["switch"] = switch_for(switches, slug, deck["source"])
+        copy = stands_in_for(slug, out, broken)
+        if copy:
+            deck["switch"] = {k: on and deck["switch"][k] for k, on in switch_for(switches, copy, "own").items()}
         base = slug[: -len(OWN_SUFFIX)] if slug.endswith(OWN_SUFFIX) else None
         if base and base in SHIPPED and out.get(base, {}).get("source") in ("shipped", "community"):
             deck["copy_of"] = base

@@ -8,7 +8,9 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+TESTS = pathlib.Path(__file__).resolve().parent
+# `python -m pytest` puts the plugin folder on the path, where its `tools/` hides Hermes' `tools`.
+sys.path[:] = [str(TESTS)] + [p for p in sys.path if pathlib.Path(p or ".").resolve() != TESTS.parent]
 
 
 @pytest.fixture(autouse=True)

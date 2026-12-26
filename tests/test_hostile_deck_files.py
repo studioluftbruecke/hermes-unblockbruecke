@@ -28,6 +28,44 @@ def test_an_alias_bomb_is_refused_quickly(tmp_path, where):
     assert err.value.code in ("bad_yaml", "invalid_deck")
 
 
+HEAD = "schema: 1\ndeck: calm\nname: Calm\nby: T\nlicense: own\nversion: 1\nfaces: [human, agent]\nmark: ring\n"
+ONE_CARD = "cards:\n  - {id: ca-01, human: x, agent: y}\n"
+
+
+def shared_text(unit: str, body: str) -> str:
+    """A file at the size limit: one long text of `unit`, which `body` uses again and again as `*h`."""
+    room = decks.MAX_FILE_BYTES - len((HEAD + body).encode()) - 40
+    return HEAD + f'description: &h "{unit * (room // len(unit.encode()))}"\n' + body
+
+
+def rows(first: str, n: int) -> str:
+    return f"cards:\n  - &c {{{first}}}\n" + "  - *c\n" * (n - 1)
+
+
+FACES = "id: ca-01, human: *h, agent: *h"
+SHARED = {
+    **{f"{n} cards of {name}": (unit, rows(FACES, n)) for n in (200, 2201) for name, unit in (
+        ("letters", "a"), ("zero width", "\u200b"), ("joined hearts", "\u2764\ufe0f\u200d"), ("Persian", "\u0645\u200c"),
+        ("spaces", " "))},
+    "long tags": ("a", rows("id: ca-01, human: x, agent: y, tags: [*h, *h, *h, *h]", 1500)),
+    "long ids": ("a", rows("id: *h, human: x, agent: y", 2201)),
+    "long glossary lines": ("\u200b", "glossary:\n" + "".join(f"  t{i}: *h\n" for i in range(5000)) + ONE_CARD),
+    "a long name in a YAML error": ("a", "x: *" + "\u200b" * 40_000 + "\n" + ONE_CARD),
+}
+
+
+@pytest.mark.parametrize("shape", SHARED)
+def test_one_long_text_used_many_times_is_refused_quickly(tmp_path, shape):
+    text = shared_text(*SHARED[shape])
+    assert decks.MAX_FILE_BYTES - 100 < len(text.encode()) <= decks.MAX_FILE_BYTES
+    started = time.process_time()
+    with pytest.raises((editor.EditError, decks.DeckError)) as err:
+        editor.import_text(make_store(tmp_path), text, "user")
+    assert time.process_time() - started < 1.0
+    listed = getattr(err.value, "extra", {}).get("problems", [])
+    assert len(str(err.value)) < 400 and all(len(p["message"]) < 400 and len(p["card"] or "") < 100 for p in listed)
+
+
 def test_the_page_import_answers_a_refusal_for_an_alias_bomb(tmp_path):
     api.configure(store_factory=lambda: make_store(tmp_path), settings_factory=lambda: sub("settings").read(lambda k, d=None: d))
     try:

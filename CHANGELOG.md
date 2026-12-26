@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.5
+
+- A deck can no longer carry text you cannot see. A card or a deck field with an invisible character
+  (tag characters, zero width and bidi characters, control characters) is refused, and the message
+  names the character and its position. Emoji and the scripts that need joiners, such as Persian and
+  Hindi, keep working; README lists the few characters with an honest use that are refused. A deck
+  you already have with such a character is no longer drawn from: its file stays where it is, and the
+  Decks tab lists it under **Not loaded** with the reason. Remove the character in the file and the
+  deck loads again. If the file is your own copy of a shipped deck, the shipped deck takes over until
+  then. Its Draw and Hermes switches are on only if they were on for both decks, and a click sets both.
+- When Hermes starts a turn by itself (a background job, a delegated task or a Kanban card finished),
+  it and its subagents can no longer change, delete, import or export your decks to a file. Hermes
+  asks you to confirm in a message first.
+- After an update on the server, the page runs the new code once you switch **Agent in <profile>** off
+  and on. Before, it kept the old code until Hermes restarted.
+
 ## 0.2.4
 
 - The Human deck's card 18 reads "One tiny piece for later." (was "Promise someone a crumb."). No

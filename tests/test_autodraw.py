@@ -13,14 +13,10 @@ from pathlib import Path
 
 import pytest
 
-from ub_fakes import FakeCtx, load_plugin, make_store, sub
+from ub_fakes import FakeCtx, hermes_module, load_plugin, make_store, sub
 
-try:
-    from agent.display import _detect_tool_failure as HERMES_DETECT  # type: ignore
-except Exception:  # the plain test venv has no Hermes
-    HERMES_DETECT = None
-
-hermes = pytest.mark.skipif(HERMES_DETECT is None, reason="Hermes (agent.display) is not importable here")
+HERMES_DETECT = getattr(hermes_module("agent.display"), "_detect_tool_failure", None)
+hermes = pytest.mark.skipif(hermes_module("agent.display") is None, reason="Hermes is not importable here")
 
 # Recorded result shapes (real sessions and Hermes' own tools).
 TERMINAL_FAIL = json.dumps({"output": "Error: Cannot find module @rollup/rollup-linux-arm64-gnu", "exit_code": 1,

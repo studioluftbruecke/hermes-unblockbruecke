@@ -125,8 +125,7 @@ def _switch(args: dict, rt) -> dict:
         raise editor.EditError(f"no deck named {service.echo(slug)}", "unknown_deck")
     if "draw" not in args and "auto" not in args:
         raise editor.EditError("switch takes draw and/or auto (true or false)")
-    decks_mod.set_switch(rt.store, slug, draw=args.get("draw"), auto=args.get("auto"))
-    return {"ok": True, "deck": slug, "switch": decks_mod.catalog(rt.store)["decks"][slug]["switch"]}
+    return {"ok": True, "deck": slug, "switch": decks_mod.switch_deck(rt.store, slug, args.get("draw"), args.get("auto"))}
 
 
 def _import(args: dict, rt) -> dict:

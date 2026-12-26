@@ -58,7 +58,7 @@ switch it on, in their agent's context.
 ## Names
 
 - `name` is what people read on the deck chip: one line of 1 to 40 characters, plain text (no HTML,
-  Markdown links, backticks, web addresses, shell commands or @mentions). Keep it short, like the shipped decks: Human,
+  Markdown links, backticks, web addresses, shell commands, @mentions or invisible characters). Keep it short, like the shipped decks: Human,
   Agent, Coding, Writing, Design, Shaders.
 - `deck` is the file name without `.yaml`: 2 to 40 characters of `a` to `z`, `0` to `9` and `-`,
   starting with a letter or a digit. It cannot be the file name of a shipped deck (`human-unblock`,

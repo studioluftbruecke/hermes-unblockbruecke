@@ -1,11 +1,13 @@
 """Is a person there to approve? The one rule every Studio Luftbrücke plugin follows."""
+import contextlib
 import sys
 import types
 
 import pytest
-from ub_fakes import FakeCtx, sub
+from ub_fakes import FakeCtx, deck_doc, hermes_module, load_plugin, make_store, sub, write_user_deck
 
 bridge = sub("bridge")
+needs_hermes = pytest.mark.skipif(hermes_module("gateway.session_context") is None, reason="Hermes is not importable here")
 READ_MARKER = bridge._finite_turn  # the real reader; conftest replaces it with an attended stand-in per test
 NO_SIGNAL = "this Hermes version does not say whether a person is present, so writes are refused; update the plugin"
 
@@ -74,8 +76,6 @@ def test_a_cron_execution_seen_through_ctx_is_unattended(tmp_path, monkeypatch):
 
 def test_the_agent_tool_refusal_names_the_missing_signal(tmp_path, monkeypatch):
     finite_module(monkeypatch, None)
-    from ub_fakes import load_plugin
-
     ctx = FakeCtx(tmp_path / "data")
     load_plugin().register(ctx)
     out = ctx.call("unblockbruecke_decks", action="switch", deck="coding", auto=True)
@@ -93,3 +93,110 @@ def test_inside_the_plugin_host_a_cli_or_one_shot_surface_is_unattended(tmp_path
     assert (reason is not None) is unattended
     if unattended:
         assert "plugins.isolation" in reason
+
+
+ORIGINS = ("process_notification", "delegation_result", "kanban_wake")
+
+
+def agent_writes(ctx, tmp_path) -> list:
+    """The answers of the agent's deck writes, each on a deck that is there."""
+    store, exported = make_store(tmp_path), tmp_path / "out.yaml"
+    write_user_deck(store, deck_doc("mine"))
+    exported.unlink(missing_ok=True)
+    out = [ctx.call("unblockbruecke_decks", action="switch", deck="mine", auto=True),
+           ctx.call("unblockbruecke_decks", action="export", deck="mine", path=str(exported)),
+           ctx.call("unblockbruecke_decks", action="delete", deck="mine")]
+    kept = (store.path("decks", "mine.yaml").exists(), not exported.exists())
+    assert kept == ((False, False) if out[0]["ok"] else (True, True))
+    return out
+
+
+@pytest.mark.parametrize("origin", [*ORIGINS, "a_value_added_later"])
+def test_a_turn_hermes_started_itself_writes_nothing_and_says_how_to_go_on(tmp_path, monkeypatch, origin):
+    finite_module(monkeypatch, False)
+    ctx = FakeCtx(tmp_path / "data", surface="telegram", origin=origin)
+    load_plugin().register(ctx)
+    for out in agent_writes(ctx, tmp_path):
+        assert out["ok"] is False and out["error"] == "unattended", out
+        assert "ask the user to confirm in a message" in out["message"]
+    ctx.origin = None  # the user answered: Hermes names no origin any more
+    assert all(out["ok"] for out in agent_writes(ctx, tmp_path))
+
+
+@needs_hermes
+def test_every_origin_hermes_names_is_refused_until_a_person_joins_the_turn(tmp_path, monkeypatch):
+    """Through Hermes' own turn event, so a new producer there is covered here."""
+    finite_module(monkeypatch, False)
+    event_mod = hermes_module("gateway.platforms.event")
+    turn_event = hermes_module("gateway.session_context")._SESSION_TURN_EVENT
+    ctx = FakeCtx(tmp_path / "data", surface="telegram")
+    ctx.turn_origin = hermes_module("hermes_cli.plugin_session").turn_origin
+    load_plugin().register(ctx)
+    subagent = hermes_module("agent.delegation_context").delegated_child_context
+    assert set(ORIGINS) <= event_mod.TURN_ORIGINS
+    for origin in sorted(event_mod.TURN_ORIGINS):
+        event = event_mod.MessageEvent(text="done")
+        event.set_turn_origin(origin)
+        token = turn_event.set(event)
+        try:
+            for turn in (contextlib.nullcontext, subagent):
+                with turn():
+                    answers = agent_writes(ctx, tmp_path)
+                assert {out.get("error") for out in answers} == {"unattended"}, (origin, turn)
+            event.clear_turn_origin()  # what Hermes does when the user's message joins the turn
+            for turn in (contextlib.nullcontext, subagent):
+                with turn():
+                    answers = agent_writes(ctx, tmp_path)
+                assert all(out["ok"] for out in answers), (origin, turn)
+        finally:
+            turn_event.reset(token)
+
+
+@needs_hermes
+def test_a_subagent_of_a_turn_a_person_started_may_write(tmp_path, monkeypatch):
+    finite_module(monkeypatch, False)
+    turn_event = hermes_module("gateway.session_context")._SESSION_TURN_EVENT
+    ctx = FakeCtx(tmp_path / "data", surface="telegram")
+    ctx.turn_origin = hermes_module("hermes_cli.plugin_session").turn_origin
+    load_plugin().register(ctx)
+    token = turn_event.set(hermes_module("gateway.platforms.event").MessageEvent(text="please"))
+    try:
+        with hermes_module("agent.delegation_context").delegated_child_context():
+            assert all(out["ok"] for out in agent_writes(ctx, tmp_path))
+    finally:
+        turn_event.reset(token)
+
+
+@needs_hermes
+@pytest.mark.parametrize("moved", [True, False], ids=["moved away", "raises"])
+def test_the_turn_behind_a_subagent_cannot_be_read(tmp_path, monkeypatch, moved):
+    """A Hermes where the private reader moved keeps the public answer; a reader that fails counts as unattended."""
+    finite_module(monkeypatch, False)
+    context = hermes_module("gateway.session_context")
+
+    def boom():
+        raise RuntimeError("no turn")
+
+    if moved:
+        monkeypatch.delattr(context, "bound_turn_origin")
+    else:
+        monkeypatch.setattr(context, "bound_turn_origin", boom)
+    assert bridge.unattended_reason(FakeCtx(tmp_path)) == (None if moved else bridge.SELF_STARTED)
+
+
+def test_a_turn_origin_that_cannot_be_read_counts_as_unattended(tmp_path, monkeypatch):
+    finite_module(monkeypatch, False)
+    ctx = FakeCtx(tmp_path)
+
+    def boom():
+        raise RuntimeError("the gateway did not answer")
+
+    ctx.turn_origin = boom
+    assert "ask the user to confirm in a message" in bridge.unattended_reason(ctx)
+
+
+def test_a_hermes_without_turn_origin_keeps_its_answer(tmp_path, monkeypatch):
+    finite_module(monkeypatch, False)
+    ctx = FakeCtx(tmp_path)
+    ctx.turn_origin = None
+    assert bridge.unattended_reason(ctx) is None

@@ -105,13 +105,15 @@ def failed(tool: str, result: Any, status: str = "") -> bool:
 # --- is a person there to approve? -----------------------------------------------------------------
 # Hermes' own rule restated (its module is not a public import): a run is unattended when it is a cron
 # job, a session on the webhook, msgraph_webhook or api_server surface, a single-query `hermes chat -q`
-# / `-z` run (HERMES_SINGLE_QUERY_SESSION, or the gateway's one-shot marker), and, inside the plugin
-# host (plugins.isolation: host), any CLI or one-shot surface, where the turn's own markers are not
-# visible. A marker that cannot be read counts as unattended.
+# / `-z` run (HERMES_SINGLE_QUERY_SESSION, or the gateway's one-shot marker), a turn Hermes started by
+# itself (a background process or delegation finished, a Kanban card woke the chat) or a subagent of
+# one, and, inside the plugin host (plugins.isolation: host), any CLI or one-shot surface, where the
+# turn's own markers are not visible. A marker that cannot be read counts as unattended.
 
 UNATTENDED_PLATFORMS = frozenset({"webhook", "msgraph_webhook", "api_server", "cron"})
 HOST_BLIND_SURFACES = frozenset({"", "cli", "oneshot"})
 NO_SIGNAL = "this Hermes version does not say whether a person is present, so writes are refused; update the plugin"
+SELF_STARTED = "Hermes started this turn by itself; ask the user to confirm in a message, then try again"
 
 
 def _truthy(value: Any) -> bool:
@@ -138,6 +140,19 @@ def _finite_turn() -> Optional[bool]:
         return finite_turn_required() is True
     except Exception:
         return None
+
+
+def _self_started(ctx: Any) -> bool:
+    """True in a turn Hermes started by itself and in its subagents, until a person's message joins the turn."""
+    origin = getattr(ctx, "turn_origin", None)  # an older Hermes has none
+    if origin is not None and origin() is not None:
+        return True
+    try:
+        # Private on purpose: ctx.turn_origin() answers None in a subagent; Hermes' own approval rule reads this.
+        from gateway.session_context import bound_turn_origin
+    except ImportError:
+        return False
+    return bound_turn_origin() is not None
 
 
 def unattended_reason(ctx: Any = None, environ: Optional[dict] = None) -> Optional[str]:
@@ -170,6 +185,11 @@ def unattended_reason(ctx: Any = None, environ: Optional[dict] = None) -> Option
     platform = surface or _session_env("HERMES_SESSION_PLATFORM").strip().lower()
     if platform in UNATTENDED_PLATFORMS:
         return f"the unattended {platform} surface"
+    try:
+        if _self_started(ctx):
+            return SELF_STARTED
+    except Exception:
+        return SELF_STARTED
     finite = _finite_turn()
     if finite is None:
         return NO_SIGNAL
