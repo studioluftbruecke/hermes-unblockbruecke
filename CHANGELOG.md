@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.6
+
+- `/card human` draws from the Human deck. Before, it answered "no deck named human", and only
+  `/card human-unblock` worked. Every deck now answers to the name the page shows, in capitals or
+  not: `/card release day` draws from your own deck Release day. If your own deck has the file name
+  `human`, `/card human` still draws from that one. If your own deck is only called Human, the shipped
+  deck wins, and yours answers to its entry in `/card decks`.
+- Everything `/card decks` lists can be typed after `/card`. A deck of yours with the file name
+  `agent`, `decks` or `help` could not be drawn that way. It is now listed as `deck agent`, for
+  example, and `/card deck agent` draws from it. `/card agent` still draws from the Agent deck.
+- The README shows pictures of today's pages.
+
 ## 0.2.5
 
 - A deck can no longer carry text you cannot see. A card or a deck field with an invisible character

@@ -10,6 +10,8 @@ Luftbrücke plugin family.
 The cards are written new for Hermes, in the spirit of Brian Eno and Peter Schmidt's Oblique
 Strategies. The original Oblique Strategies are not included.
 
+![The Draw tab of Unblockbrücke in Hermes Desktop: a row of deck chips with Human pressed, a white card that reads "Make the worst version first.", and two earlier cards below it, one marked Helped.](docs/screenshot-1.png)
+
 ## What it does
 
 - **One page, three tabs.** **Draw** is for you, **Hermes** is for your agent, **Decks** holds the
@@ -20,6 +22,9 @@ Strategies. The original Oblique Strategies are not included.
   "For Hermes". **Draw another** (or D) deals the next one. Under the card stand your earlier draws:
   the card before asks **Helped** or **Not this time** once. **Cards that helped** lists the cards
   you marked, with **Reset learning**.
+
+  ![The back of card 01 from the Human deck, headed "For Hermes": "Ask the user for a deliberately bad two-minute draft, then help improve only its single best part." Below it are the buttons Pass it to Hermes and Draw another.](docs/screenshot-2.png)
+
 - **Pass it to Hermes.** One message with the card, its line and its back goes into the chat in
   focus, or into a new chat. Hermes can start the move without looking the card up. Nothing is
   sent: you press send.
@@ -34,12 +39,21 @@ Strategies. The original Oblique Strategies are not included.
   card** (2 to 6), a switch for each deck that has cards written for Hermes, and **What Hermes drew
   lately**: where the turn ran (Desktop chat, Kanban task, Cron job, CLI, Delegated task) and what
   the next call did, as a fact. Draws in runs nobody watched show up there too.
+
+  ![The switch Hermes draws when stuck, turned on, above an example card with its front and its back for Hermes. Below are Failed calls before a card, set to 3, and a switch for the Agent deck.](docs/screenshot-4.png)
+
 - **The chip in the status bar.** It carries the card of the day as one line. Click it for the card,
   **Pass it to Hermes**, **Another** and **Open Unblockbrücke**. When Hermes draws a card in the chat
   you are in, the chip shows that card's line and a dot until you click it, the next turn starts or
   another chat gets focus. Its popover then asks **Helped** or **Not this time**.
+
+  ![The status bar with the line "Ten terrible titles, then a grin." Above it an open window shows that card as the card of the day, with the buttons Pass it to Hermes and Another.](docs/screenshot-6.png)
+
 - **A line under the reply.** On a turn where Hermes drew a card, one line follows the reply: the
   card itself in Desktop, a plain line in other chats. Runs nobody watches get no line.
+
+  ![A chat with three file reads and a file search with 1 match. The reply says "250 flyers. Three wrong file names, then I searched your notes." Under it is an Agent card: "Put down the hammer."](docs/screenshot-3.png)
+
 - **Six decks, 108 cards.** Agent (24, 19 of them written for Hermes), Human (28), Design, Shaders
   and Writing (16 each), and Coding (8). Cards you mark **Helped** come up a little more often; none
   disappears.
@@ -51,9 +65,15 @@ Strategies. The original Oblique Strategies are not included.
   before it saves; the plugin cannot make it wait for your answer, and Hermes shows no approval card
   for deck edits. In an attended chat Hermes can save a deck and switch on its Hermes switch in one
   turn. Every save keeps a version, and **Undo** or **Versions** takes it back.
+
+  ![An own deck called Release day with three cards, each with a human face and an agent face. A bar at the bottom says "Saved Release day: 1 card added (version 3)." and has an Undo button.](docs/screenshot-5.png)
+
 - **Cards everywhere.** `/card` in any chat (no model call), the command palette (**Draw a card**,
   **Draw from <deck>**, **Open Unblockbrücke**), ⌘⌥U (Ctrl+Alt+U), and inline cards with
-  `::card{deck="coding" id="co-03"}`.
+  `::card{deck="coding" id="co-03"}`. `/card human` draws from one deck: type the deck's name as the
+  page shows it, or its entry in `/card decks`. When two decks fit, the entry wins over the name, and
+  a shipped deck wins over your own deck with the same name. `/card agent` always draws from the
+  Agent deck and shows both sides.
 
 ## Install and update
 
